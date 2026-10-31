@@ -1,0 +1,101 @@
+From f583f353ef442a30b2cd57f6b95d1d618e33d86c Mon Sep 17 00:00:00 2001
+From: Suhas N Bhargav <sbhargav@qti.qualcomm.com>
+Date: Wed, 21 Oct 2026 16:42:21 +0530
+Subject: [PATCH] ipmr/ip6mr: Fix to free and delete unres cache from list
+
+This Change frees and deletes the unresolved cache entry from the list before returning from the (ipmr_mfc_add/ ip6mr_mfc_add) API, when (rhltable_insert_key) fails.
+
+This Ensures that unresolved cache entry won't remain indefinitely stuck when resolved cache publish operation fails.
+
+Change-Id: I253514b609e5dbfe315087c866f4b3e9d4dd070d
+Signed-off-by: Suhas N Bhargav <sbhargav@qti.qualcomm.com>
+---
+ net/ipv4/ipmr.c  | 14 ++++++++++++--
+ net/ipv6/ip6mr.c | 14 ++++++++++++--
+ 2 files changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/net/ipv4/ipmr.c b/net/ipv4/ipmr.c
+index 3f541a59acb4..51de1dc4f44c 100644
+--- a/net/ipv4/ipmr.c
++++ b/net/ipv4/ipmr.c
+@@ -1569,24 +1569,34 @@ static int ipmr_mfc_add(struct net *net, struct mr_table *mrt,
+ 	if (ret) {
+ 		pr_err("ipmr: rhtable insert error %d\n", ret);
+ 		ipmr_cache_free(c);
+-		return ret;
++		goto cleanup_unres;
+ 	}
+ 	list_add_tail_rcu(&c->_c.list, &mrt->mfc_cache_list);
+ 
++cleanup_unres:
+ 	/*
+-	 * Delete the list.
++	 * Remove unresolved entry from the queue and free it.
++	 * This must run even when rhltable_insert_key() fails,
++	 * otherwise the entry stays stuck with resolving=true.
+ 	 */
+ 	if (found) {
+ 		spin_lock_bh(&mfc_unres_lock);
+ 		list_del(&uc->_c.list);
+ 		atomic_dec(&mrt->cache_resolve_queue_len);
++
+ 		if (list_empty(&mrt->mfc_unres_queue))
+ 			del_timer(&mrt->ipmr_expire_timer);
+ 
++		if (ret)
++			mroute_netlink_event(mrt, uc, RTM_DELROUTE);
++
+ 		spin_unlock_bh(&mfc_unres_lock);
+ 		ipmr_cache_free(uc);
+ 	}
+ 
++	if (ret)
++		return ret;
++
+ 	call_ipmr_mfc_entry_notifiers(net, FIB_EVENT_ENTRY_ADD, c, mrt->id);
+ 	mroute_netlink_event(mrt, c, RTM_NEWROUTE);
+ 	return 0;
+diff --git a/net/ipv6/ip6mr.c b/net/ipv6/ip6mr.c
+index 436a73855701..d3be52ae7403 100644
+--- a/net/ipv6/ip6mr.c
++++ b/net/ipv6/ip6mr.c
+@@ -1799,24 +1799,34 @@ static int ip6mr_mfc_add(struct net *net, struct mr_table *mrt,
+ 	if (err) {
+ 		pr_err("ip6mr: rhtable insert error %d\n", err);
+ 		ip6mr_cache_free(c);
+-		return err;
++		goto cleanup_unres;
+ 	}
+ 	list_add_tail_rcu(&c->_c.list, &mrt->mfc_cache_list);
+ 
++cleanup_unres:
+ 	/*
+-	 * Delete the list.
++	 * Remove unresolved entry from the queue and free it.
++	 * This must run even when rhltable_insert_key() fails,
++	 * otherwise the entry stays stuck with resolving=true.
+ 	 */
+ 	if (found) {
+ 		spin_lock_bh(&mfc_unres_lock);
+ 		list_del(&uc->_c.list);
+ 		atomic_dec(&mrt->cache_resolve_queue_len);
++
+ 		if (list_empty(&mrt->mfc_unres_queue))
+ 			del_timer(&mrt->ipmr_expire_timer);
+ 
++		if (err)
++			mr6_netlink_event(mrt, uc, RTM_DELROUTE);
++
+ 		spin_unlock_bh(&mfc_unres_lock);
+ 		ip6mr_cache_free(uc);
+ 	}
+ 
++	if (err)
++		return err;
++
+ 	call_ip6mr_mfc_entry_notifiers(net, FIB_EVENT_ENTRY_ADD,
+ 				       c, mrt->id);
+ 	mr6_netlink_event(mrt, c, RTM_NEWROUTE);
+-- 
+2.34.1
+
