@@ -1,0 +1,35 @@
+From e87fcc63e9ec75b15d7bfcb7db861ab9b2912dae Mon Sep 17 00:00:00 2001
+From: Suhas N Bhargav <sbhargav@qti.qualcomm.com>
+Date: Fri, 11 Sep 2026 14:43:41 +0530
+Subject: [PATCH] skbuff_debug: Re-Initialize and Activate Debug Object for
+ Cloned SKBs
+
+Change-Id: I0497c28a663adf09a1cf73558463d31e01197c8c
+Signed-off-by: Suhas N Bhargav <sbhargav@qti.qualcomm.com>
+---
+ net/core/skbuff.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/net/core/skbuff.c b/net/core/skbuff.c
+index f54e47bb22e9..766bf9ef7a68 100644
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -1444,6 +1444,7 @@ void kfree_skbmem(struct sk_buff *skb)
+ 
+ 	default: /* SKB_FCLONE_CLONE */
+ 		fclones = container_of(skb, struct sk_buff_fclones, skb2);
++		skbuff_debugobj_deactivate(skb);
+ 		break;
+ 	}
+ 	if (!refcount_dec_and_test(&fclones->fclone_ref))
+@@ -2411,6 +2412,7 @@ struct sk_buff *skb_clone(struct sk_buff *skb, gfp_t gfp_mask)
+ 	if (skb->fclone == SKB_FCLONE_ORIG &&
+ 	    refcount_read(&fclones->fclone_ref) == 1) {
+ 		n = &fclones->skb2;
++		skbuff_debugobj_init_and_activate(n);
+ 		refcount_set(&fclones->fclone_ref, 2);
+ 		n->fclone = SKB_FCLONE_CLONE;
+ 	} else {
+-- 
+2.34.1
+
