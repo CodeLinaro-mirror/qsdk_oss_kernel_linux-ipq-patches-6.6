@@ -1,0 +1,35 @@
+From 2cfe996594ca8c0932b7a98f6c8dfda57eddd5cc Mon Sep 17 00:00:00 2001
+From: Luo Jie <luoj@qti.qualcomm.com>
+Date: Fri, 30 Oct 2026 16:46:35 +0800
+Subject: [PATCH] clk: qcom: nsscc-qca8k: Add multi-instance support
+
+The QCA8K NSSCC is accessed over the MDIO bus, and multiple QCA8K
+switches can be connected to the SoC. qcom_cc_really_probe() registers
+the static clocks of the descriptor, so the probe of the second NSSCC
+instance fails.
+
+Use qcom_cc_really_probe_multi() to register the clocks duplicated for
+each NSSCC instance.
+
+Change-Id: Id03b70191ecf092c656669bc5d53eda4cc6020a8
+Signed-off-by: Luo Jie <luoj@qti.qualcomm.com>
+---
+ drivers/clk/qcom/nsscc-qca8k.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/qcom/nsscc-qca8k.c b/drivers/clk/qcom/nsscc-qca8k.c
+index 60aa70114fb9..d01c0251d34e 100644
+--- a/drivers/clk/qcom/nsscc-qca8k.c
++++ b/drivers/clk/qcom/nsscc-qca8k.c
+@@ -2198,7 +2198,7 @@ static int nss_cc_qca8k_probe(struct mdio_device *mdiodev)
+ 	if (IS_ERR(regmap))
+ 		return dev_err_probe(&mdiodev->dev, PTR_ERR(regmap), "Failed to init regmap\n");
+ 
+-	return qcom_cc_really_probe(&mdiodev->dev, &nss_cc_qca8k_desc, regmap);
++	return qcom_cc_really_probe_multi(&mdiodev->dev, &nss_cc_qca8k_desc, regmap);
+ }
+ 
+ static const struct of_device_id nss_cc_qca8k_match_table[] = {
+-- 
+2.34.1
+
