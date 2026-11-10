@@ -1,0 +1,37 @@
+From 12671efacd44f2f22eed88f75f309b6d23730d24 Mon Sep 17 00:00:00 2001
+From: Karthik Prasanna N <kartn@qti.qualcomm.com>
+Date: Mon, 12 Oct 2026 15:28:30 +0530
+Subject: [PATCH] net: disable socket offload on socket release
+
+Disable offload during socket teardown to ensure cleanup of socket offload resources
+
+Change-Id: Ic0a843fee20122148eda208f8634413bb23c6092
+Signed-off-by: Karthik Prasanna N <kartn@qti.qualcomm.com>
+---
+ net/ipv4/af_inet.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/net/ipv4/af_inet.c b/net/ipv4/af_inet.c
+index f336b2ddf972..a5dacd633f43 100644
+--- a/net/ipv4/af_inet.c
++++ b/net/ipv4/af_inet.c
+@@ -417,6 +417,16 @@ int inet_release(struct socket *sock)
+ 		if (!sk->sk_kern_sock)
+ 			BPF_CGROUP_RUN_PROG_INET_SOCK_RELEASE(sk);
+ 
++		if (sk->offload) {
++			int err, val = 0;
++			sockptr_t ptr;
++
++			ptr = KERNEL_SOCKPTR(&val);
++			err = sock_setsockopt(sock, SOL_SOCKET, SO_OFFLOAD, ptr, sizeof(val));
++			if (err)
++				pr_warn_ratelimited("%p:failed to disable socket offload: %d\n", sk, err);
++		}
++
+ 		/* Applications forget to leave groups before exiting */
+ 		ip_mc_drop_socket(sk);
+ 
+-- 
+2.34.1
+
