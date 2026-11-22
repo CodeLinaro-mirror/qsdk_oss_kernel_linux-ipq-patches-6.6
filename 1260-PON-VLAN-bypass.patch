@@ -1,0 +1,126 @@
+From ca3ee5d590065b00836c9fbcc7a6675de7fe577d Mon Sep 17 00:00:00 2001
+From: Justin Ku <chunku@qti.qualcomm.com>
+Date: Mon, 19 Oct 2026 23:51:54 -0700
+Subject: [PATCH] PON VLAN bypass
+
+For VLAN-tagged packets on dev_rg_wan devices
+whose destination MAC is NOT a local address of dev_rg_wan,
+skip VLAN processing entirely.
+
+Change-Id: I6f552cba3e04c049060317eea6cfb95d15211f80
+Signed-off-by: Justin Ku <chunku@qti.qualcomm.com>
+(cherry picked from commit 625134f7e4f60574aab101c38d8a00fbdc8a8f88)
+---
+ net/bridge/br_input.c | 30 ++++++++++++++++++++++++++++++
+ net/core/dev.c        | 29 +++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+)
+
+diff --git a/net/bridge/br_input.c b/net/bridge/br_input.c
+index 0b2380cd18d6..21fa048275e4 100644
+--- a/net/bridge/br_input.c
++++ b/net/bridge/br_input.c
+@@ -26,6 +26,12 @@
+ #include "br_mcast_offload.h"
+ #endif
+ 
++#ifdef CONFIG_IPQ_PON
++#include <linux/if_vlan.h>
++extern bool pon_iftrap_enable;
++extern int (*pon_iftrap_br_vlan_bypass)(struct sk_buff *skb) __rcu __read_mostly;
++#endif
++
+ static int
+ br_netif_receive_skb(struct net *net, struct sock *sk, struct sk_buff *skb)
+ {
+@@ -119,10 +125,34 @@ int br_handle_frame_finish(struct net *net, struct sock *sk, struct sk_buff *skb
+ 
+ 	brmctx = &p->br->multicast_ctx;
+ 	pmctx = &p->multicast_ctx;
++#ifdef CONFIG_IPQ_PON
++	/*
++	 * PON VLAN bypass: For VLAN-tagged packets on dev_rg_wan devices
++	 * whose destination MAC is NOT a local address of dev_rg_wan,
++	 * skip VLAN ingress filtering entirely. The packet keeps its
++	 * original VLAN tag unchanged; only the bridge processing path
++	 * changes to follow the untagged flow (vid=0 FDB lookup, flooding,
++	 * port policy) instead of VLAN-filtered forwarding.
++	 */
++	if (pon_iftrap_enable && skb_vlan_tag_present(skb)) {
++		int (*br_vlan_bypass_fn)(struct sk_buff *skb);
++
++		br_vlan_bypass_fn = rcu_dereference(pon_iftrap_br_vlan_bypass);
++		if (br_vlan_bypass_fn && br_vlan_bypass_fn(skb)) {
++			vlan = NULL;
++			goto skip_vlan_ingress;
++		}
++	}
++#endif
++
+ 	if (!br_allowed_ingress(p->br, nbp_vlan_group_rcu(p), skb, &vid,
+ 				&state, &vlan))
+ 		goto out;
+ 
++#ifdef CONFIG_IPQ_PON
++skip_vlan_ingress:
++#endif
++
+ 	if (p->flags & BR_PORT_LOCKED) {
+ 		struct net_bridge_fdb_entry *fdb_src =
+ 			br_fdb_find_rcu(br, eth_hdr(skb)->h_source, vid);
+diff --git a/net/core/dev.c b/net/core/dev.c
+index 2fe723f012bc..ed6a4a9a04e2 100644
+--- a/net/core/dev.c
++++ b/net/core/dev.c
+@@ -2135,6 +2135,9 @@ EXPORT_SYMBOL_GPL(pon_iftrap_recv);
+ 
+ int (*pon_iftrap_xmit)(void *app_data, struct sk_buff *skb) __rcu __read_mostly;
+ EXPORT_SYMBOL_GPL(pon_iftrap_xmit);
++
++int (*pon_iftrap_br_vlan_bypass)(struct sk_buff *skb) __rcu __read_mostly;
++EXPORT_SYMBOL_GPL(pon_iftrap_br_vlan_bypass);
+ #endif
+ 
+ #ifdef CONFIG_NET_INGRESS
+@@ -6178,6 +6181,29 @@ static int __netif_receive_skb_core(struct sk_buff **pskb, bool pfmemalloc,
+ 		goto drop;
+ 
+ 	if (skb_vlan_tag_present(skb)) {
++#ifdef CONFIG_IPQ_PON
++		/*
++		 * PON VLAN bypass: For VLAN-tagged packets on dev_rg_wan devices
++		 * whose dest MAC is NOT local, skip vlan_do_receive() so the
++		 * packet stays on the physical device (e.g. eth5) and reaches
++		 * the bridge rx_handler directly. Without this, vlan_do_receive()
++		 * would redirect the packet to a VLAN sub-interface (e.g. eth5.1306)
++		 * which is NOT a bridge member, causing the bridge to never see it.
++		 * The packet's VLAN tag in skb->vlan_tci is preserved unchanged.
++		 */
++		if (pon_iftrap_enable) {
++			int (*__br_vlan_bypass)(struct sk_buff *skb);
++
++			__br_vlan_bypass = rcu_dereference(pon_iftrap_br_vlan_bypass);
++			if (__br_vlan_bypass && __br_vlan_bypass(skb)) {
++				if (pt_prev) {
++					ret = deliver_skb(skb, pt_prev, orig_dev);
++					pt_prev = NULL;
++				}
++				goto skip_vlan_receive;
++			}
++		}
++#endif
+ 		if (pt_prev) {
+ 			ret = deliver_skb(skb, pt_prev, orig_dev);
+ 			pt_prev = NULL;
+@@ -6187,6 +6213,9 @@ static int __netif_receive_skb_core(struct sk_buff **pskb, bool pfmemalloc,
+ 		else if (unlikely(!skb))
+ 			goto out;
+ 	}
++#ifdef CONFIG_IPQ_PON
++skip_vlan_receive:
++#endif
+ 
+ 	if (unlikely(!fast_tc_filter)) {
+ 		goto skip_fast_recv;
+-- 
+2.34.1
+
