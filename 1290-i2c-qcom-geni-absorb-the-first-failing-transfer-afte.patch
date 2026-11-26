@@ -1,0 +1,100 @@
+From a2a1c32f9f2aba3492a1912537bd82c66442888b Mon Sep 17 00:00:00 2001
+From: Zhongjian Liu <zhongjia@qti.qualcomm.com>
+Date: Tue, 20 Oct 2026 16:37:38 +0800
+Subject: [PATCH] i2c: qcom-geni: absorb the first failing transfer after a
+ warm reset
+
+The first I2C transfer issued after a warm reset always fails, and every
+transfer after it succeeds. A warm reset resets the SoC but not the
+devices on the bus: they stay powered and keep whatever state they were
+in, so the bus has to be put back in sync after the reset rather than
+before it. A cold power cycle, which does reset the devices, never shows
+the problem.
+
+The drivers this breaks are the ones that issue a single transfer to
+identify their device, because for them the failing transfer is the only
+one they make. On ipq5424-rdp464 an SFP PHY behind mdio-i2c reads its ID
+register once from probe, gets mdio-i2c's error value 0xffff instead of
+the OUI, is not recognised and is never registered, and the port stays
+down until the next boot.
+
+Issue one throwaway transfer at the end of probe so that it, rather than
+the first real caller, takes the failure. Probe is also the only place
+that works: the state is created by the reset itself, so it cannot be
+prevented from shutdown, and probe is reached on every boot path,
+including the ones that skip shutdown such as reboot -f, watchdog and
+panic. The transfer is a one byte read from address 0x7f, which I2C
+reserves and no device may claim, so nothing on the bus can be disturbed
+by it, and the result is ignored.
+
+What the reset leaves behind is not established, and finding out needs
+visibility this driver does not have. Measured at probe, before anything
+is issued, the SE reports SCL and SDA both high and SE_GENI_M_IRQ_STATUS
+reads zero, and both are bit for bit identical between a cold boot and a
+warm reboot. So neither a slave holding the data line low nor interrupt
+state surviving the reset accounts for it.
+
+A plain transfer is used rather than the I2C_BUS_CLEAR and
+I2C_STOP_ON_BUS opcodes because only some serial engines accept those.
+On this SoC they complete on the i2c2 engine, which is a general purpose
+QUP engine running loaded I2C firmware, and time out on the engines that
+are I2C only. A transfer works on all of them, and in FIFO, SE-DMA and
+GPI DMA mode alike.
+
+Change-Id: I5ba4da0f11491660bb4bc9b310740f81c59fcf35
+Signed-off-by: Zhongjian Liu <zhongjia@qti.qualcomm.com>
+---
+ drivers/i2c/busses/i2c-qcom-geni.c | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/drivers/i2c/busses/i2c-qcom-geni.c b/drivers/i2c/busses/i2c-qcom-geni.c
+index a34a0c69753f..a6e93fcd17c8 100644
+--- a/drivers/i2c/busses/i2c-qcom-geni.c
++++ b/drivers/i2c/busses/i2c-qcom-geni.c
+@@ -808,6 +808,34 @@ static int setup_gpi_dma(struct geni_i2c_dev *gi2c)
+ 	return ret;
+ }
+ 
++/*
++ * A warm reset resets the SoC but not the devices on the bus, and the first
++ * transfer issued after one always fails while every later one succeeds. The
++ * failing transfer is itself what puts the bus back in sync, so absorb it here
++ * with a throwaway transfer rather than leaving the first real caller to lose
++ * its data: a driver that reads an ID register once at probe would otherwise
++ * read nothing but the error value and never recognise its device.
++ *
++ * Read one byte from an address in the 0x7c-0x7f range, which I2C reserves and
++ * no device may claim, so nothing on the bus can be disturbed by it. Nobody
++ * answers, the master NAKs and ends the frame, and that is all this needs to
++ * do, so the result is ignored.
++ */
++#define RESYNC_XFER_ADDR	0x7f
++
++static void geni_i2c_resync_bus(struct geni_i2c_dev *gi2c)
++{
++	u8 buf;
++	struct i2c_msg msg = {
++		.addr = RESYNC_XFER_ADDR,
++		.flags = I2C_M_RD,
++		.len = sizeof(buf),
++		.buf = &buf,
++	};
++
++	i2c_transfer(&gi2c->adap, &msg, 1);
++}
++
+ static int geni_i2c_probe(struct platform_device *pdev)
+ {
+ 	struct geni_i2c_dev *gi2c;
+@@ -984,6 +1012,8 @@ static int geni_i2c_probe(struct platform_device *pdev)
+ 
+ 	dev_dbg(dev, "Geni-I2C adaptor successfully added\n");
+ 
++	geni_i2c_resync_bus(gi2c);
++
+ 	return 0;
+ 
+ err_dma:
+-- 
+2.34.1
+
