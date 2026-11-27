@@ -1,0 +1,37 @@
+From 0b87c795ab7e1290ca6d287fdd7d0262a1e5b68c Mon Sep 17 00:00:00 2001
+From: Varahi Suvarna <varasuva@qti.qualcomm.com>
+Date: Tue, 24 Nov 2026 14:31:05 +0530
+Subject: [PATCH] net: Modified pskb_expand_head() to retain the skb->int_pri
+ value
+
+Change-Id: I1f29a1d8f5a511beadf2096e928fb50b50dd10a3
+Signed-off-by: Varahi Suvarna <varasuva@qti.qualcomm.com>
+---
+ net/core/skbuff.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/net/core/skbuff.c b/net/core/skbuff.c
+index 42a2f1b16a8a..1511e8413eae 100644
+--- a/net/core/skbuff.c
++++ b/net/core/skbuff.c
+@@ -2594,6 +2594,7 @@ int pskb_expand_head(struct sk_buff *skb, int nhead, int ntail,
+ 	unsigned int size = osize + nhead + ntail;
+ 	long off;
+ 	u8 *data;
++	u8 int_pri;
+ 	int i;
+ 
+ 	BUG_ON(nhead < 0);
+@@ -2668,7 +2669,9 @@ int pskb_expand_head(struct sk_buff *skb, int nhead, int ntail,
+ 	/* Clear the skb recycler flags here to make sure any skb whose size
+ 	 * has been expanded is not put back into recycler.
+ 	 */
++	int_pri = skb->int_pri;
+ 	skb_recycler_clear_flags(skb);
++	skb->int_pri = int_pri;
+ 	return 0;
+ 
+ nofrags:
+-- 
+2.34.1
+
