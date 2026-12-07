@@ -1,0 +1,33 @@
+From 06e6af9de68f51654279e3b3a8e4b6c699a90276 Mon Sep 17 00:00:00 2001
+From: Sridharan S N <sridsn@qti.qualcomm.com>
+Date: Tue, 27 Oct 2026 17:24:48 +0530
+Subject: [PATCH] cpufreq: qcom-cpufreq-nvmem: Add new SoC IDs for IPQ52xx
+ family
+
+Fixes: 9ae133b3cdbf ("soc: qcom: socinfo: Add new SoC IDs for IPQ52xx")
+Change-Id: Ie52fa8c1bebe8afbf112ccec2588a9440bf50fde
+Signed-off-by: Sridharan S N <sridsn@qti.qualcomm.com>
+(cherry picked from commit d5aa7c3e8137998e00c436b7dae82c6e0dfea434)
+---
+ drivers/cpufreq/qcom-cpufreq-nvmem.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/cpufreq/qcom-cpufreq-nvmem.c b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+index dd9902c27c96..76f2cace50c7 100644
+--- a/drivers/cpufreq/qcom-cpufreq-nvmem.c
++++ b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+@@ -176,9 +176,11 @@ static int qcom_cpufreq_kryo_name_version(struct device *cpu_dev,
+ 		break;
+ 	case QCOM_ID_IPQ5200:
+ 	case QCOM_ID_IPQ5210:
++	case QCOM_ID_IPQ5211:
+ 	case QCOM_ID_QCF2200:
+ 	case QCOM_ID_QCF3200:
+ 	case QCOM_ID_QCF3210:
++	case QCOM_ID_QCF3211:
+ 		drv->versions =  (~(*speedbin) != 0x32) ? BIT(0) : BIT(1);
+ 		break;
+ 	case QCOM_ID_IPQ9610:
+-- 
+2.34.1
+
