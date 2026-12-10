@@ -1,0 +1,49 @@
+From 15bb0e58f6c2e86ecd262b0d612845a4424f4233 Mon Sep 17 00:00:00 2001
+From: Johannes Berg <johannes.berg@intel.com>
+Date: Thu, 21 Dec 2023 15:04:45 +0100
+Subject: [PATCH] debugfs: initialize cancellations earlier
+
+Tetsuo Handa pointed out that in the (now reverted)
+lockdep commit I initialized the data too late. The
+same is true for the cancellation data, it must be
+initialized before the cmpxchg(), otherwise it may
+be done twice and possibly even overwriting data in
+there already when there's a race. Fix that, which
+also requires destroying the mutex in case we lost
+the race.
+
+Fixes: 8c88a474357e ("debugfs: add API to allow debugfs operations cancellation")
+Change-Id: If8f5520a9c63b013541d988cb5b9908e7819644d
+Reported-by: Tetsuo Handa <penguin-kernel@I-love.SAKURA.ne.jp>
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+Link: https://lore.kernel.org/r/20231221150444.1e47a0377f80.If7e8ba721ba2956f12c6e8405e7d61e154aa7ae7@changeid
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+(cherry picked from commit 159f5bdadcdda638aad5a234b58d6031aa4ef8aa)
+---
+ fs/debugfs/file.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/fs/debugfs/file.c b/fs/debugfs/file.c
+index 82bd72a7ed6d..ec95ebb78274 100644
+--- a/fs/debugfs/file.c
++++ b/fs/debugfs/file.c
+@@ -104,12 +104,14 @@ int debugfs_file_get(struct dentry *dentry)
+ 					~DEBUGFS_FSDATA_IS_REAL_FOPS_BIT);
+ 		refcount_set(&fsd->active_users, 1);
+ 		init_completion(&fsd->active_users_drained);
++		INIT_LIST_HEAD(&fsd->cancellations);
++		mutex_init(&fsd->cancellations_mtx);
++
+ 		if (cmpxchg(&dentry->d_fsdata, d_fsd, fsd) != d_fsd) {
++			mutex_destroy(&fsd->cancellations_mtx);
+ 			kfree(fsd);
+ 			fsd = READ_ONCE(dentry->d_fsdata);
+ 		}
+-		INIT_LIST_HEAD(&fsd->cancellations);
+-		mutex_init(&fsd->cancellations_mtx);
+ 	}
+ 
+ 	/*
+-- 
+2.34.1
+
